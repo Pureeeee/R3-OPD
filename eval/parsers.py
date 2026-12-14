@@ -116,12 +116,13 @@ def score_ocrbench_item(response_text, gold_answers):
 
 
 def compute_hallusion_metrics(scored_rows):
-    """Compute native HallusionBench aAcc, fAcc, qAcc, and their arithmetic mean.
+    """Compute official HallusionBench aAcc, fAcc, qAcc, and their arithmetic mean.
 
-    Each row carries:
-      - 'correct': bool
-      - optional 'figure_id' (grouped figure accuracy fAcc)
-      - optional 'question_pair_id' (grouped question-pair accuracy qAcc)
+    Matches official tianyi-lab/HallusionBench utils.py (get_eval_all / get_eval_fig / get_eval_pair_all):
+      - aAcc: per-question accuracy over all 1,129 questions.
+      - fAcc: per-figure consistency accuracy; excludes figureless VS items where
+        category == 'VS' and str(figure_id) == '0' (or has_image is False).
+      - qAcc: per-question-pair consistency accuracy across each question pair.
     """
     if not scored_rows:
         raise ValueError("HallusionBench scored_rows cannot be empty.")
@@ -130,11 +131,25 @@ def compute_hallusion_metrics(scored_rows):
     by_figure = defaultdict(list)
     by_pair = defaultdict(list)
     for idx, r in enumerate(scored_rows):
-        fig_key = r.get("figure_id", f"q_{idx}")
-        pair_key = r.get("question_pair_id", f"p_{idx}")
-        by_figure[fig_key].append(bool(r["correct"]))
+        cat = str(r.get("category", "")).upper()
+        fig_raw = r.get("figure_id")
+        no_figure = (cat == "VS" and str(fig_raw) == "0") or (r.get("has_image") is False)
+        if not no_figure:
+            if all(k in r for k in ("category", "subcategory", "set_id", "figure_id")):
+                fig_key = f"{r['category']}_{r['subcategory']}_{r['set_id']}_{r['figure_id']}"
+            else:
+                fig_key = str(fig_raw) if fig_raw is not None else f"q_{idx}"
+            by_figure[fig_key].append(bool(r["correct"]))
+
+        pair_raw = r.get("question_pair_id", r.get("orig_question_id"))
+        if all(k in r for k in ("category", "subcategory", "set_id")) and pair_raw is not None:
+            pair_key = f"{r['category']}_{r['subcategory']}_{r['set_id']}_{pair_raw}"
+        else:
+            pair_key = str(pair_raw) if pair_raw is not None else f"p_{idx}"
         by_pair[pair_key].append(bool(r["correct"]))
 
+    if not by_figure:
+        raise ValueError("HallusionBench fAcc requires at least one visual (non-figureless VS) item.")
     f_acc = 100.0 * sum(all(vs) for vs in by_figure.values()) / len(by_figure)
     q_acc = 100.0 * sum(all(vs) for vs in by_pair.values()) / len(by_pair)
     mean_pct = (a_acc + f_acc + q_acc) / 3.0
@@ -147,21 +162,29 @@ def compute_hallusion_metrics(scored_rows):
 
 
 def compute_wemath_metrics(scored_rows):
-    """Compute WeMath Score (Strict), Score (Loose), and (Strict + Loose) / 2.
+    """Compute official WeMath four-dimensional Score (Strict), Score (Loose), and (Strict + Loose) / 2.
 
-    Follows the WeMath evaluation suite:
-      - Composite multi-step items share a 'group_id' and mark sub-questions via 'is_subquestion'
-        (or 'step_type' in {'sub', 'composite'}).
-      - Under Strict scoring, a composite item counts as correct only when both the composite
-        question and all its sub-questions are solved correctly.
-      - Under Loose scoring, solving the composite question counts even if an intermediate
-        sub-question failed (or weighted partial credit if 'loose_weight' is provided).
-      - When no multi-step grouping metadata is present, strict and loose reduce to accuracy.
+    Matches official We-Math/We-Math evaluation/four_dimensional_metrics.py:
+      - Multi-step groups (2steps / 3steps; 525 groups on testmini, excluding 1step items
+        from four-dimensional aggregation when official 'key' labels are present) are
+        partitioned into four mutually exclusive outcomes over N composite groups:
+          * CompleteMastery (CM):   comp_ok and sub_all_ok (Strict) / sub_any_ok (Loose) -> 1.0 pt
+          * InadequateGeneralization (IG): (not comp_ok) and sub_all_ok                  -> 0.5 pt
+          * RoteMemorization (RM):  comp_ok and (not sub_all_ok / not sub_any_ok)        -> 0.0 pt
+          * InsufficientKnowledge (IK): (not comp_ok) and (not sub_all_ok)               -> 0.0 pt
+      - Official formulas:
+          Score (Strict) = (N - 0.5 * IG - RM_strict - IK) / N = (CM_strict + 0.5 * IG) / N
+          Score (Loose)  = (N - 0.5 * IG - RM_loose  - IK) / N = (CM_loose  + 0.5 * IG) / N
+      - Supports both official ('ID', 'key') metadata (e.g. key='2steps_1'/'2steps_multi')
+        and generic ('group_id', 'is_subquestion'/'step_type') manifests.
     """
     if not scored_rows:
         raise ValueError("WeMath scored_rows cannot be empty.")
-    has_groups = any("group_id" in r and ("is_subquestion" in r or "step_type" in r) for r in scored_rows)
-    if not has_groups:
+
+    has_official_keys = any("key" in r and ("ID" in r or "group_id" in r) for r in scored_rows)
+    has_generic_groups = any("group_id" in r and ("is_subquestion" in r or "step_type" in r) for r in scored_rows)
+
+    if not has_official_keys and not has_generic_groups:
         acc = 100.0 * sum(bool(r["correct"]) for r in scored_rows) / len(scored_rows)
         return {
             "score_strict_percent": acc,
@@ -170,34 +193,70 @@ def compute_wemath_metrics(scored_rows):
         }
 
     groups = defaultdict(lambda: {"comp": [], "sub": []})
-    for r in scored_rows:
-        gid = r["group_id"]
-        is_sub = bool(r.get("is_subquestion")) or r.get("step_type") == "sub"
-        groups[gid]["sub" if is_sub else "comp"].append(bool(r["correct"]))
+    if has_official_keys:
+        for r in scored_rows:
+            key = str(r.get("key", ""))
+            if "2steps" in key:
+                tier = "2steps"
+            elif "3steps" in key:
+                tier = "3steps"
+            else:
+                # Official four_dimensional_metrics.py filters strictly to 2steps and 3steps
+                continue
+            raw_id = r.get("ID", r.get("group_id"))
+            gid = (tier, str(raw_id))
+            is_comp = "multi" in key
+            groups[gid]["comp" if is_comp else "sub"].append(bool(r["correct"]))
+    else:
+        for r in scored_rows:
+            gid = str(r["group_id"])
+            is_sub = bool(r.get("is_subquestion")) or r.get("step_type") == "sub"
+            groups[gid]["sub" if is_sub else "comp"].append(bool(r["correct"]))
 
-    strict_hits = 0.0
-    loose_hits = 0.0
+    ig = ik = cm_strict = cm_loose = rm_strict = rm_loose = 0
     total = 0
     for g in groups.values():
-        if not g["comp"]:
+        if not g["comp"] or not g["sub"]:
             continue
         total += 1
         comp_ok = all(g["comp"])
-        sub_all_ok = all(g["sub"]) if g["sub"] else True
-        sub_any_ok = any(g["sub"]) if g["sub"] else True
-        if comp_ok and sub_all_ok:
-            strict_hits += 1.0
-        if comp_ok and sub_any_ok:
-            loose_hits += 1.0
-        elif comp_ok and not g["sub"]:
-            loose_hits += 1.0
-    assert total > 0
-    strict_pct = 100.0 * strict_hits / total
-    loose_pct = 100.0 * loose_hits / total
+        sub_all_ok = all(g["sub"])
+        sub_any_ok = any(g["sub"])
+        if not comp_ok:
+            if sub_all_ok:
+                ig += 1
+            else:
+                ik += 1
+        else:
+            if sub_all_ok:
+                cm_strict += 1
+            else:
+                rm_strict += 1
+            if sub_any_ok:
+                cm_loose += 1
+            else:
+                rm_loose += 1
+
+    if total == 0:
+        raise ValueError("WeMath multi-step grouping produced 0 valid composite+subquestion groups.")
+    assert ig + ik + cm_strict + rm_strict == total
+    assert ig + ik + cm_loose + rm_loose == total
+
+    strict_pct = 100.0 * (total - 0.5 * ig - rm_strict - ik) / total
+    loose_pct = 100.0 * (total - 0.5 * ig - rm_loose - ik) / total
     return {
         "score_strict_percent": strict_pct,
         "score_loose_percent": loose_pct,
         "mean_strict_loose_percent": 0.5 * (strict_pct + loose_pct),
+        "counts": {
+            "total_groups": total,
+            "InadequateGeneralization": ig,
+            "InsufficientKnowledge": ik,
+            "CompleteMastery_strict": cm_strict,
+            "CompleteMastery_loose": cm_loose,
+            "RoteMemorization_strict": rm_strict,
+            "RoteMemorization_loose": rm_loose,
+        },
     }
 
 

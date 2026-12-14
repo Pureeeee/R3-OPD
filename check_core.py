@@ -90,14 +90,22 @@ def check_avg8_evaluation():
     assert ep.parse_choice_letter("Thus the correct answer is \\boxed{D}.") == "D"
     assert ep.score_ocrbench_item("The sign reads OPEN NOW.", ["open now"]) is True
 
-    # 4. Verify HallusionBench per-replicate mean(aAcc, fAcc, qAcc) before avg@8
+    # 4. Verify HallusionBench official fAcc exclusion of figureless VS items and avg@8 order
+    vs_no_fig_check = ep.compute_hallusion_metrics([
+        {"correct": True, "category": "VD", "subcategory": "illusion", "set_id": "1", "figure_id": "1", "orig_question_id": "1"},
+        {"correct": False, "category": "VS", "subcategory": "math", "set_id": "2", "figure_id": "0", "orig_question_id": "1"},
+    ])
+    assert math.isclose(vs_no_fig_check["aAcc"], 50.0)
+    assert math.isclose(vs_no_fig_check["fAcc"], 100.0), "Figureless VS (figure_id=0) must be excluded from fAcc"
+    assert math.isclose(vs_no_fig_check["qAcc"], 50.0)
+
     hall_reps = []
     for r in range(8):
         rows = [
-            {"correct": True, "figure_id": "f1", "question_pair_id": "q1"},
-            {"correct": (r % 2 == 0), "figure_id": "f1", "question_pair_id": "q1"},
-            {"correct": True, "figure_id": "f2", "question_pair_id": "q2"},
-            {"correct": True, "figure_id": "f2", "question_pair_id": "q2"},
+            {"correct": True, "category": "VD", "subcategory": "s", "set_id": "1", "figure_id": "1", "question_pair_id": "q1"},
+            {"correct": (r % 2 == 0), "category": "VD", "subcategory": "s", "set_id": "1", "figure_id": "1", "question_pair_id": "q1"},
+            {"correct": True, "category": "VD", "subcategory": "s", "set_id": "2", "figure_id": "2", "question_pair_id": "q2"},
+            {"correct": True, "category": "VD", "subcategory": "s", "set_id": "2", "figure_id": "2", "question_pair_id": "q2"},
         ]
         m = ep.compute_hallusion_metrics(rows)
         assert math.isclose(m["mean_percent"], (m["aAcc"] + m["fAcc"] + m["qAcc"]) / 3.0)
@@ -106,7 +114,16 @@ def check_avg8_evaluation():
     assert hall_avg8["replicates"] == 8
     assert math.isclose(hall_avg8["primary_avg"], sum(x["metrics"]["mean_percent"] for x in hall_reps) / 8.0)
 
-    # 5. Verify WeMath per-replicate (Strict + Loose) / 2 before avg@8
+    # 5. Verify official WeMath four-dimensional half-credit (InadequateGeneralization = 0.5) & 1step filtering
+    ig_half_check = ep.compute_wemath_metrics([
+        {"correct": False, "ID": "10", "key": "1step_1"},       # excluded from 4D composite score
+        {"correct": True, "ID": "1", "key": "2steps_1"},        # sub-question 1 correct
+        {"correct": True, "ID": "1", "key": "2steps_2"},        # sub-question 2 correct
+        {"correct": False, "ID": "1", "key": "2steps_multi"},   # composite wrong -> InadequateGeneralization (0.5)
+    ])
+    assert math.isclose(ig_half_check["score_strict_percent"], 50.0), "All sub-questions right + composite wrong must get 50% in Strict"
+    assert math.isclose(ig_half_check["score_loose_percent"], 50.0), "All sub-questions right + composite wrong must get 50% in Loose"
+
     wm_reps = []
     for r in range(8):
         rows = [

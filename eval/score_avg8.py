@@ -222,7 +222,20 @@ def main():
                     "prediction": pred,
                     "gold": target.get("answer", target.get("gold")),
                 }
-                for meta_key in ("figure_id", "question_pair_id", "group_id", "is_subquestion", "step_type"):
+                for meta_key in (
+                    "category",
+                    "subcategory",
+                    "set_id",
+                    "figure_id",
+                    "has_image",
+                    "question_pair_id",
+                    "orig_question_id",
+                    "ID",
+                    "key",
+                    "group_id",
+                    "is_subquestion",
+                    "step_type",
+                ):
                     if meta_key in target:
                         row[meta_key] = target[meta_key]
                 if bench == "geometry3k":
