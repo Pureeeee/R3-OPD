@@ -1,9 +1,9 @@
 # One Rollout Is Enough: Offline On-Policy Distillation for Vision-Language Models (R³-OPD)
 
-**Chunze Yang**<sup>1,2,†</sup>, **Yutong Luo**<sup>1</sup>, **Qidong Liu**<sup>1,✉</sup>, **Jiaqi Wang**<sup>2</sup>, **Yongqi Liang**<sup>1</sup>, **Jiusong Ge**<sup>1</sup>, **Lei Wu**<sup>1</sup>, **Di Zhang**<sup>1</sup>, **Jiashuai Liu**<sup>1</sup>, **Ni Zhang**<sup>1</sup>, **Zeyu Gao**<sup>3</sup>, **Xian Wu**<sup>2,✉</sup>, **Chen Li**<sup>1,✉</sup>
+**Chunze Yang**<sup>1,2</sup>, **Yutong Luo**<sup>1</sup>, **Qidong Liu**<sup>1,✉</sup>, **Jiaqi Wang**<sup>2</sup>, **Yongqi Liang**<sup>1</sup>, **Jiusong Ge**<sup>1</sup>, **Lei Wu**<sup>1</sup>, **Di Zhang**<sup>1</sup>, **Jiashuai Liu**<sup>1</sup>, **Ni Zhang**<sup>1</sup>, **Zeyu Gao**<sup>3</sup>, **Xian Wu**<sup>2,✉</sup>, **Chen Li**<sup>4,1,✉</sup>
 
-<sup>1</sup>School of Computer Science and Technology, Xi'an Jiaotong University &nbsp;·&nbsp; <sup>2</sup>Tencent Jarvis Lab &nbsp;·&nbsp; <sup>3</sup>University of Cambridge  
-<sup>†</sup>Work done during an internship at Tencent Jarvis Lab. &nbsp;·&nbsp; <sup>✉</sup>Corresponding authors.
+<sup>1</sup>School of Computer Science and Technology, Xi'an Jiaotong University &nbsp;·&nbsp; <sup>2</sup>Tencent Jarvis Lab &nbsp;·&nbsp; <sup>3</sup>University of Cambridge &nbsp;·&nbsp; <sup>4</sup>Institute of Intelligent Medicine, Chinese Academy of Medical Sciences  
+<sup>✉</sup>Corresponding authors: Qidong Liu, Xian Wu, and Chen Li.
 
 This repository contains the official reference implementation of **R³-OPD** (*One Rollout Is Enough: Offline On-Policy Distillation for Vision-Language Models*), covering Stage I single-rollout generation, normal and image-rereading teacher scoring, sparse $(K+2)$-event cache construction, Stage II offline FSDP student distillation, and the complete **10-benchmark `avg@8` evaluation suite**.
 
